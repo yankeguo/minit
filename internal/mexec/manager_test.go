@@ -61,4 +61,21 @@ func TestNewManager(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.True(t, time.Since(t1) < time.Second*2)
+	require.NoError(t, logger.Close())
+}
+
+func TestManagerValidation(t *testing.T) {
+	m := NewManager()
+
+	err := m.Execute(ExecuteOptions{})
+	require.ErrorContains(t, err, "empty command or shell")
+
+	err = m.Execute(ExecuteOptions{Shell: "   "})
+	require.ErrorContains(t, err, "empty command or shell")
+
+	err = m.Execute(ExecuteOptions{
+		Dir:     filepath.Join("testdata", "nonexistent-dir"),
+		Command: []string{"echo", "hi"},
+	})
+	require.ErrorContains(t, err, "failed to stat opts.Dir")
 }

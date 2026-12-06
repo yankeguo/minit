@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"sync"
 
@@ -124,14 +125,33 @@ func (m *manager) Execute(opts ExecuteOptions) (err error) {
 		}
 	}
 
+	if len(argv) == 0 {
+		err = errors.New("empty command or shell")
+		return
+	}
+
+	if opts.Logger == nil {
+		if opts.Logger, err = mlog.NewProcLogger(mlog.ProcLoggerOptions{
+			ConsoleOut: io.Discard,
+			ConsoleErr: io.Discard,
+		}); err != nil {
+			return
+		}
+	}
+
 	// build exec.Cmd
 	var outPipe, errPipe io.Reader
 	cmd := exec.Command(argv[0], argv[1:]...)
 	if opts.Shell != "" {
 		cmd.Stdin = strings.NewReader(strings.Join(opts.Command, "\n"))
 	}
-	for k, v := range env {
-		cmd.Env = append(cmd.Env, k+"="+v)
+	envKeys := make([]string, 0, len(env))
+	for k := range env {
+		envKeys = append(envKeys, k)
+	}
+	sort.Strings(envKeys)
+	for _, k := range envKeys {
+		cmd.Env = append(cmd.Env, k+"="+env[k])
 	}
 	cmd.Dir = opts.Dir
 	setSysProcAttr(cmd)
@@ -162,9 +182,18 @@ func (m *manager) Execute(opts ExecuteOptions) (err error) {
 	}
 	defer done()
 
-	// streaming
-	go opts.Logger.Out().ReadFrom(outPipe)
-	go opts.Logger.Err().ReadFrom(errPipe)
+	// streaming: drain stdout/stderr pipes before cmd.Wait closes them
+	var streamWG sync.WaitGroup
+	streamWG.Add(2)
+	go func() {
+		defer streamWG.Done()
+		_, _ = opts.Logger.Out().ReadFrom(outPipe)
+	}()
+	go func() {
+		defer streamWG.Done()
+		_, _ = opts.Logger.Err().ReadFrom(errPipe)
+	}()
+	streamWG.Wait()
 
 	// wait for process
 	err = cmd.Wait()

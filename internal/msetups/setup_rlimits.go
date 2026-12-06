@@ -5,6 +5,7 @@ package msetups
 import (
 	"fmt"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -62,7 +63,14 @@ func init() {
 }
 
 func setupRLimits(logger mlog.ProcLogger) (err error) {
-	for name, res := range knownRLimitNames {
+	names := make([]string, 0, len(knownRLimitNames))
+	for name := range knownRLimitNames {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+
+	for _, name := range names {
+		res := knownRLimitNames[name]
 		key := "MINIT_RLIMIT_" + name
 		val := strings.TrimSpace(os.Getenv(key))
 		if val == "-" || val == "-:-" || val == "" {
@@ -90,6 +98,7 @@ func setupRLimits(logger mlog.ProcLogger) (err error) {
 			}
 		} else {
 			if err = decodeRLimitValue(&limit.Cur, val); err != nil {
+				err = fmt.Errorf("invalid environment variable %s=%s: %s", key, val, err.Error())
 				return
 			}
 			limit.Max = limit.Cur

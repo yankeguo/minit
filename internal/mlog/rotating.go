@@ -8,21 +8,18 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
+	"time"
 )
 
-// rotatingFile implements io.WriteCloser with thread-safe log rotation
-// Concurrency strategy:
-// - size is managed via atomic operations for lock-free reads
-// - lock protects fd and file operations during rotation
-// - Write() uses atomic.AddInt64 to track size without holding the lock
-// - reallocate() uses double-checked locking pattern to minimize contention
+// rotatingFile implements io.WriteCloser with thread-safe log rotation.
+// All access to fd, size, and rotatedID is serialized by lock.
 type rotatingFile struct {
 	opts RotatingFileOptions
 
-	fd   *os.File    // Protected by lock during rotation
-	size int64       // Atomically updated, lock-free reads
-	lock sync.Locker // Protects fd and file operations
+	fd        *os.File
+	size      int64
+	rotatedID int64
+	lock      sync.Mutex
 }
 
 // RotatingFileOptions options for creating a RotatingFile
@@ -42,7 +39,7 @@ func NewRotatingFile(opts RotatingFileOptions) (w io.WriteCloser, err error) {
 	if opts.MaxFileSize == 0 {
 		opts.MaxFileSize = 128 * 1000 * 1000
 	}
-	rf := &rotatingFile{opts: opts, lock: &sync.Mutex{}}
+	rf := &rotatingFile{opts: opts}
 	if err = rf.open(); err != nil {
 		return
 	}
@@ -59,26 +56,50 @@ func (rf *rotatingFile) rotatedPath(id int64) string {
 }
 
 func (rf *rotatingFile) nextRotatedID() (id int64, err error) {
-	var entries []os.DirEntry
-	if entries, err = os.ReadDir(rf.opts.Dir); err != nil {
-		return
-	}
+	if rf.rotatedID == 0 {
+		var entries []os.DirEntry
+		if entries, err = os.ReadDir(rf.opts.Dir); err != nil {
+			return
+		}
 
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasPrefix(name, rf.opts.Filename+".") &&
-			strings.HasSuffix(name, ".log") {
-			eIDStr := strings.TrimSuffix(strings.TrimPrefix(name, rf.opts.Filename+"."), ".log")
-			eID, _ := strconv.ParseInt(eIDStr, 10, 64)
-			if eID > id {
-				id = eID
+		prefix := rf.opts.Filename + "."
+		var latestID int64
+		var latestTime time.Time
+
+		for _, entry := range entries {
+			name := entry.Name()
+			if !strings.HasPrefix(name, prefix) || !strings.HasSuffix(name, ".log") {
+				continue
+			}
+			eIDStr := strings.TrimSuffix(strings.TrimPrefix(name, prefix), ".log")
+			eID, parseErr := strconv.ParseInt(eIDStr, 10, 64)
+			if parseErr != nil || eID <= 0 {
+				continue
+			}
+			if rf.opts.MaxFileCount <= 0 {
+				if eID > latestID {
+					latestID = eID
+				}
+				continue
+			}
+			if eID > rf.opts.MaxFileCount {
+				continue
+			}
+			info, infoErr := entry.Info()
+			if infoErr != nil {
+				continue
+			}
+			modTime := info.ModTime()
+			if latestID == 0 || modTime.After(latestTime) || (modTime.Equal(latestTime) && eID > latestID) {
+				latestID = eID
+				latestTime = modTime
 			}
 		}
+
+		rf.rotatedID = latestID
 	}
 
-	id += 1
-
-	// if id exceeded MaxFileCount, back to 1
+	id = rf.rotatedID + 1
 	if rf.opts.MaxFileCount > 0 && id > rf.opts.MaxFileCount {
 		id = 1
 	}
@@ -117,12 +138,9 @@ func (rf *rotatingFile) open() (err error) {
 	return
 }
 
+// reallocate rotates the current log file under rf.lock.
 func (rf *rotatingFile) reallocate() (err error) {
-	rf.lock.Lock()
-	defer rf.lock.Unlock()
-
-	// Recheck size, in case of race condition from concurrent writes
-	if atomic.LoadInt64(&rf.size) <= rf.opts.MaxFileSize {
+	if rf.size <= rf.opts.MaxFileSize {
 		return
 	}
 
@@ -141,6 +159,8 @@ func (rf *rotatingFile) reallocate() (err error) {
 		return
 	}
 
+	rf.rotatedID = id
+
 	// Open new current file, which will close the existing fd
 	// If this fails after rename, we've lost the old file handle but
 	// the data is preserved in the rotated file
@@ -152,7 +172,9 @@ func (rf *rotatingFile) reallocate() (err error) {
 }
 
 func (rf *rotatingFile) Write(p []byte) (n int, err error) {
-	// Defensive check: ensure fd is not nil before writing
+	rf.lock.Lock()
+	defer rf.lock.Unlock()
+
 	if rf.fd == nil {
 		err = fmt.Errorf("rotating file: file descriptor is nil")
 		return
@@ -162,10 +184,8 @@ func (rf *rotatingFile) Write(p []byte) (n int, err error) {
 		return
 	}
 
-	// Reallocate if size exceeded after this write
-	if atomic.AddInt64(&rf.size, int64(n)) > rf.opts.MaxFileSize {
-		// Attempt reallocation; if it fails, log the error but don't
-		// corrupt the write count already returned to caller
+	rf.size += int64(n)
+	if rf.size > rf.opts.MaxFileSize {
 		if err = rf.reallocate(); err != nil {
 			return
 		}

@@ -35,7 +35,7 @@ func LoadFile(filename string) (units []Unit, err error) {
 			return
 		}
 
-		if unit.Kind == "" {
+		if unit.Kind == "" && unit.Name == "" && unit.Group == "" && len(unit.Command) == 0 && len(unit.Files) == 0 && unit.Cron == "" {
 			// Skip empty documents
 			continue
 		}

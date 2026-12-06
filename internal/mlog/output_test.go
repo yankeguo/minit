@@ -37,3 +37,18 @@ func TestMultiOutput(t *testing.T) {
 	require.Equal(t, "ahello\nbahello\nbaworld\nb", buf1.String())
 	require.Equal(t, "chello\ndchello\ndcworld\nd", buf2.String())
 }
+
+func TestWriterOutputPrefixNoAliasing(t *testing.T) {
+	buf := &bytes.Buffer{}
+	pfx := make([]byte, 2, 32)
+	copy(pfx, "P:")
+	sfx := make([]byte, 1, 32)
+	copy(sfx, "!")
+
+	o := NewWriterOutput(buf, pfx, sfx)
+	_, err := o.Write([]byte("first"))
+	require.NoError(t, err)
+	_, err = o.Write([]byte("second"))
+	require.NoError(t, err)
+	require.Equal(t, "P:first!P:second!", buf.String())
+}

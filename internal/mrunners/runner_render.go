@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -81,80 +80,103 @@ func (r *actionRender) doFile(_ context.Context, src string, dst string, env map
 	return
 }
 
-func (r *actionRender) addTask3(tasks map[[2]string]struct{}, dirSrc, match, dirDst string) (err error) {
-	if dirSrc == "" || match == "" || dirDst == "" {
-		err = r.PanicOnCritical("failed parsing file pattern", errors.New("invalid file pattern: "+fmt.Sprintf("%s:%s:%s", dirSrc, match, dirDst)))
+type renderTask struct {
+	src string
+	dst string
+}
+
+type renderTaskList struct {
+	seen  map[renderTask]struct{}
+	items []renderTask
+}
+
+func newRenderTaskList() *renderTaskList {
+	return &renderTaskList{
+		seen: map[renderTask]struct{}{},
+	}
+}
+
+func (l *renderTaskList) add(src, dst string) {
+	t := renderTask{src: src, dst: dst}
+	if _, ok := l.seen[t]; ok {
 		return
 	}
+	l.seen[t] = struct{}{}
+	l.items = append(l.items, t)
+}
 
-	var names []string
+func (r *actionRender) addTask3(tasks *renderTaskList, dirSrc, match, dirDst string) error {
+	if dirSrc == "" || match == "" || dirDst == "" {
+		return fmt.Errorf("invalid file pattern: %s:%s:%s", dirSrc, match, dirDst)
+	}
 
-	if names, err = filepath.Glob(filepath.Join(dirSrc, match)); err != nil {
-		err = r.PanicOnCritical("failed globbing", err)
-		return
+	names, err := filepath.Glob(filepath.Join(dirSrc, match))
+	if err != nil {
+		return err
 	}
 
 	for _, name := range names {
-		var relPath string
-		if relPath, err = filepath.Rel(dirSrc, name); err != nil {
-			err = r.PanicOnCritical("failed getting relative path", err)
+		info, statErr := os.Stat(name)
+		if statErr != nil {
+			return statErr
+		}
+		if info.IsDir() {
 			continue
 		}
-		tasks[[2]string{name, filepath.Join(dirDst, relPath)}] = struct{}{}
+		relPath, relErr := filepath.Rel(dirSrc, name)
+		if relErr != nil {
+			return relErr
+		}
+		tasks.add(name, filepath.Join(dirDst, relPath))
 	}
-	return
+	return nil
 }
 
-func (r *actionRender) addTask2(tasks map[[2]string]struct{}, fileSrc, fileDst string) (err error) {
-	var (
-		infoSrc fs.FileInfo
-		infoDst fs.FileInfo
-	)
-
+func (r *actionRender) addTask2(tasks *renderTaskList, fileSrc, fileDst string) error {
 	if fileSrc == "" || fileDst == "" {
-		err = r.PanicOnCritical("failed parsing file pattern", errors.New("invalid file pattern: "+fmt.Sprintf("%s:%s", fileSrc, fileDst)))
-		return
+		return fmt.Errorf("invalid file pattern: %s:%s", fileSrc, fileDst)
 	}
 
-	if infoSrc, err = os.Stat(fileSrc); err != nil {
-		err = r.PanicOnCritical("failed stating source file/directory", err)
-		return
+	infoSrc, err := os.Stat(fileSrc)
+	if err != nil {
+		return err
 	}
 
-	if infoDst, err = os.Stat(fileDst); err != nil {
-		if os.IsNotExist(err) {
-			err = nil
-			infoDst = nil
-		} else {
-			err = r.PanicOnCritical("failed stating destination file", err)
-			return
+	infoDst, err := os.Stat(fileDst)
+	if err != nil {
+		if !os.IsNotExist(err) {
+			return err
 		}
+		infoDst = nil
 	}
 
 	if infoSrc.IsDir() && (infoDst == nil || infoDst.IsDir()) {
-		err = r.addTask3(tasks, fileSrc, "*", fileDst)
-		return
-	} else if !infoSrc.IsDir() && (infoDst == nil || !infoDst.IsDir()) {
-		tasks[[2]string{fileSrc, fileDst}] = struct{}{}
-	} else {
-		err = r.PanicOnCritical("failed checking source and destination", errors.New("source and destination must be both file or directory"))
-		return
+		return r.addTask3(tasks, fileSrc, "*", fileDst)
 	}
-	return
+	if !infoSrc.IsDir() && (infoDst == nil || !infoDst.IsDir()) {
+		tasks.add(fileSrc, fileDst)
+		return nil
+	}
+	return errors.New("source and destination must be both file or directory")
 }
 
-func (r *actionRender) addTask1(tasks map[[2]string]struct{}, filePattern string) (err error) {
-	var names []string
-
-	if names, err = filepath.Glob(filePattern); err != nil {
-		err = r.PanicOnCritical("failed globbing", err)
-		return
+func (r *actionRender) addTask1(tasks *renderTaskList, filePattern string) error {
+	names, err := filepath.Glob(filePattern)
+	if err != nil {
+		return err
 	}
 
 	for _, name := range names {
-		tasks[[2]string{name, name}] = struct{}{}
+		info, statErr := os.Stat(name)
+		if statErr != nil {
+			return statErr
+		}
+		if info.IsDir() {
+			continue
+		}
+		tasks.add(name, name)
 	}
-	return
+	return nil
 }
 
 func (r *actionRender) Do(ctx context.Context) (err error) {
@@ -169,48 +191,45 @@ func (r *actionRender) Do(ctx context.Context) (err error) {
 		return
 	}
 
-	tasks := map[[2]string]struct{}{}
+	tasks := newRenderTaskList()
 
 	for _, filePattern := range r.Unit.Files {
-
 		segments := strings.Split(filePattern, ":")
 
-		if len(segments) == 3 {
-			if err = r.addTask3(
+		switch len(segments) {
+		case 3:
+			err = r.addTask3(
 				tasks,
 				strings.TrimSpace(segments[0]),
 				strings.TrimSpace(segments[1]),
 				strings.TrimSpace(segments[2]),
-			); err != nil {
-				err = r.PanicOnCritical("failed parsing file pattern", err)
-				continue
-			}
-		} else if len(segments) == 2 {
-			if err = r.addTask2(
+			)
+		case 2:
+			err = r.addTask2(
 				tasks,
 				strings.TrimSpace(segments[0]),
 				strings.TrimSpace(segments[1]),
-			); err != nil {
-				err = r.PanicOnCritical("failed parsing file pattern", err)
-				continue
-			}
-		} else if len(segments) == 1 {
-			if err = r.addTask1(tasks, filePattern); err != nil {
-				err = r.PanicOnCritical("failed parsing file pattern", err)
-				continue
-			}
-		} else {
-			err = r.PanicOnCritical("failed parsing file pattern", errors.New("invalid file pattern: "+filePattern))
-			continue
+			)
+		case 1:
+			err = r.addTask1(tasks, filePattern)
+		default:
+			err = errors.New("invalid file pattern: " + filePattern)
+		}
+
+		if err != nil {
+			err = r.PanicOnCritical("failed parsing file pattern", err)
 		}
 	}
 
-	for task := range tasks {
-		if err = r.doFile(ctx, task[0], task[1], env); err != nil {
+	for _, task := range tasks.items {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err = r.doFile(ctx, task.src, task.dst, env); err != nil {
 			err = r.PanicOnCritical("failed rendering", err)
 			continue
 		}
-		r.Print("done rendering: " + task[1])
+		r.Print("done rendering: " + task.dst)
 	}
 
 	return

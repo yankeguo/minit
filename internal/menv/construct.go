@@ -1,6 +1,7 @@
 package menv
 
 import (
+	"sort"
 	"strings"
 
 	"github.com/yankeguo/minit/internal/mtmpl"
@@ -22,14 +23,24 @@ func Construct(sys map[string]string, extra map[string]string) (envs map[string]
 	// merge extra env
 	Merge(envs, extra)
 
+	// collect MINIT_ENV_XXX keys in deterministic order before mutating envs
+	var tmplKeys []string
+	for key := range envs {
+		if strings.HasPrefix(key, EnvPrefixEnv) {
+			tmplKeys = append(tmplKeys, key)
+		}
+	}
+	sort.Strings(tmplKeys)
+
 	// render MINIT_ENV_XXX
-	for key, val := range envs {
-		if !strings.HasPrefix(key, EnvPrefixEnv) {
+	for _, key := range tmplKeys {
+		effectiveKey := strings.TrimPrefix(key, EnvPrefixEnv)
+		if effectiveKey == "" {
+			delete(envs, key)
 			continue
 		}
-		effectiveKey := strings.TrimPrefix(key, EnvPrefixEnv)
 		var buf []byte
-		if buf, err = mtmpl.Execute(val, map[string]any{"Env": envs}); err != nil {
+		if buf, err = mtmpl.Execute(envs[key], map[string]any{"Env": envs}); err != nil {
 			return
 		}
 		// set the rendered value

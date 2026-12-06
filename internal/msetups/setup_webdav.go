@@ -1,6 +1,8 @@
 package msetups
 
 import (
+	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -42,11 +44,17 @@ func setupWebDAV(logger mlog.ProcLogger) (err error) {
 	}
 	envUsername := strings.TrimSpace(os.Getenv("MINIT_WEBDAV_USERNAME"))
 	envPassword := strings.TrimSpace(os.Getenv("MINIT_WEBDAV_PASSWORD"))
+	if (envUsername == "") != (envPassword == "") {
+		return errors.New("both MINIT_WEBDAV_USERNAME and MINIT_WEBDAV_PASSWORD must be set together")
+	}
 	s := &http.Server{
 		Addr: ":" + envPort,
 		Handler: http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
-			if envUsername != "" && envPassword != "" {
-				if username, password, ok := req.BasicAuth(); !ok || username != envUsername || password != envPassword {
+			if envUsername != "" {
+				username, password, ok := req.BasicAuth()
+				userMatch := subtle.ConstantTimeCompare([]byte(username), []byte(envUsername)) == 1
+				passMatch := subtle.ConstantTimeCompare([]byte(password), []byte(envPassword)) == 1
+				if !ok || !userMatch || !passMatch {
 					rw.Header().Add("WWW-Authenticate", `Basic realm=Minit WebDAV`)
 					rw.WriteHeader(http.StatusUnauthorized)
 					return

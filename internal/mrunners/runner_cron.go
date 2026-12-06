@@ -38,6 +38,9 @@ func (r *actionCron) Do(ctx context.Context) (err error) {
 
 	if r.Unit.Immediate {
 		err = r.PanicOnCritical("failed executing", r.Execute())
+		if ctx.Err() != nil {
+			return
+		}
 	}
 
 	cr := cron.New(cron.WithLogger(cron.PrintfLogger(r.Logger)))

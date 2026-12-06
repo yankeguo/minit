@@ -38,9 +38,12 @@ func (w *loggerWriter) finish(force bool) (err error) {
 			}
 		} else {
 			if force {
-				// if forced, output to logger
-				if err = w.logger.Output(3, w.pfx+line); err != nil {
-					return
+				if line != "" {
+					if err = w.logger.Output(3, w.pfx+line); err != nil {
+						return
+					}
+				} else {
+					err = nil
 				}
 			} else {
 				// write back

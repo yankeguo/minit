@@ -206,3 +206,26 @@ func TestSortUnits(t *testing.T) {
 	sortUnits(units)
 	require.Equal(t, []string{"e", "f", "b", "d", "a", "c"}, unitNames())
 }
+
+func TestLoadReplicaCollisionAndSingleCharName(t *testing.T) {
+	_, _, err := Load(LoadOptions{
+		Env: map[string]string{
+			"MINIT_UNIT_APP_NAME":    "app",
+			"MINIT_UNIT_APP_COUNT":   "2",
+			"MINIT_UNIT_APP_COMMAND": "echo hi",
+			"MINIT_UNIT_ONE_NAME":    "app-1",
+			"MINIT_UNIT_ONE_COMMAND": "echo one",
+		},
+	})
+	require.ErrorContains(t, err, "duplicated unit name 'app-1'")
+
+	units, _, err := Load(LoadOptions{
+		Env: map[string]string{
+			"MINIT_UNIT_X_NAME":    "x",
+			"MINIT_UNIT_X_COMMAND": "echo x",
+		},
+	})
+	require.NoError(t, err)
+	require.Len(t, units, 1)
+	require.Equal(t, "x", units[0].Name)
+}

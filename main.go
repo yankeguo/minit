@@ -42,7 +42,9 @@ func envStr(key string, out *string) {
 
 func envBool(key string, out *bool) {
 	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
-		*out, _ = strconv.ParseBool(val)
+		if b, err := strconv.ParseBool(val); err == nil {
+			*out = b
+		}
 	}
 }
 
@@ -63,7 +65,7 @@ func main() {
 		go func() {
 			if pprofErr := http.ListenAndServe(":"+optPprofPort, nil); pprofErr != nil {
 				// Log pprof server errors to stderr (logger not yet initialized)
-				fmt.Fprintf(os.Stderr, "minit: pprof server on port %s failed: %s\n", optPprofPort, pprofErr.Error())
+				_, _ = fmt.Fprintf(os.Stderr, "minit: pprof server on port %s failed: %s\n", optPprofPort, pprofErr.Error())
 			}
 		}()
 	}
@@ -100,19 +102,28 @@ func main() {
 	var (
 		runnersS []mrunners.Runner
 		runnersL []mrunners.Runner
+		loggers  []mlog.ProcLogger
 	)
+
+	defer func() {
+		for _, l := range loggers {
+			_ = l.Close()
+		}
+	}()
 
 	{
 		var runners []mrunners.Runner
 
 		// convert units to runners
 		for _, unit := range units {
+			unitLogger := rg.Must(mlog.CreateSimpleLogger(optLogDir, unit.Name, ""))
+			loggers = append(loggers, unitLogger)
 			runners = append(
 				runners,
 				rg.Must(mrunners.Create(mrunners.RunnerOptions{
 					Unit:   unit,
 					Exec:   exem,
-					Logger: rg.Must(mlog.CreateSimpleLogger(optLogDir, unit.Name, "")),
+					Logger: unitLogger,
 				})),
 			)
 		}
@@ -148,13 +159,13 @@ func main() {
 	for _, runner := range runnersL {
 		wg.Add(1)
 		go func(runner mrunners.Runner) {
+			defer wg.Done()
 			if err := runner.Action.Do(ctx); err != nil {
 				select {
 				case chErr <- err:
 				default:
 				}
 			}
-			wg.Done()
 		}(runner)
 	}
 
@@ -170,6 +181,7 @@ func main() {
 	case err = <-chErr:
 		log.Printf("critical error caught: %s", err.Error())
 	}
+	signal.Stop(chSig)
 
 	if sig == nil {
 		sig = syscall.SIGTERM
@@ -179,16 +191,21 @@ func main() {
 	// 1. Cancel context to signal all long runners to stop
 	cancel()
 
-	// 2. Wait 3 seconds for graceful shutdown
-	//    This gives daemons and cron jobs time to complete their current operations
-	//    and clean up resources before forceful termination
-	time.Sleep(time.Second * 3)
+	// 2. Wait up to 3 seconds for long runners to exit gracefully before signaling child processes
+	done := make(chan struct{})
+	go func() {
+		wg.Wait()
+		close(done)
+	}()
 
-	// 3. Broadcast signal to all managed child processes
-	//    This ensures any remaining processes are notified to terminate
-	exem.Signal(sig)
-
-	// 4. Wait for all long runner goroutines to complete
-	//    This ensures proper cleanup and prevents resource leaks
-	wg.Wait()
+	timer := time.NewTimer(time.Second * 3)
+	select {
+	case <-done:
+		timer.Stop()
+	case <-timer.C:
+		// 3. Broadcast signal to all managed child processes
+		exem.Signal(sig)
+		// 4. Wait for all long runner goroutines to complete
+		<-done
+	}
 }

@@ -48,11 +48,7 @@ forLoop:
 		case <-timer.C:
 			// Timer expired naturally
 		case <-ctx.Done():
-			// Context cancelled, stop timer to prevent resource leak
-			if !timer.Stop() {
-				// Timer already fired, drain the channel
-				<-timer.C
-			}
+			timer.Stop()
 			break forLoop
 		}
 	}

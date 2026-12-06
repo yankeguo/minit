@@ -62,7 +62,11 @@ content = load()
 
 content = inject(content, 'add', [
     f"""case {t}:
-        return a + b.({t}), nil""" for t in with_add
+        b2, ok := b.({t})
+        if !ok {{
+            return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+        }}
+        return a + b2, nil""" for t in with_add
 ])
 
 content = inject(content, 'neg', [

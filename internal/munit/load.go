@@ -11,7 +11,7 @@ import (
 )
 
 var (
-	regexpName = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_-]*[a-zA-Z0-9]$`)
+	regexpName = regexp.MustCompile(`^[a-zA-Z]([a-zA-Z0-9_-]*[a-zA-Z0-9])?$`)
 )
 
 const (
@@ -119,6 +119,11 @@ func Load(opts LoadOptions) (output []Unit, skipped []Unit, err error) {
 			for i := 0; i < unit.Count; i++ {
 				subUnit := unit
 				subUnit.Name = unit.Name + "-" + strconv.Itoa(i+1)
+				if _, found := names[subUnit.Name]; found {
+					err = fmt.Errorf("duplicated unit name '%s': each unit must have a unique name", subUnit.Name)
+					return
+				}
+				names[subUnit.Name] = struct{}{}
 				subUnit.Count = 1
 				duplicateMap(&subUnit.Env)
 				subUnit.Env["MINIT_UNIT_NAME"] = subUnit.Name

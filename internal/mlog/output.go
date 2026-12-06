@@ -36,12 +36,11 @@ func (w *writerOutput) Write(p []byte) (n int, err error) {
 		n, err = w.w.Write(p)
 		return
 	}
-	if n, err = w.w.Write(
-		append(
-			append(w.pfx, p...),
-			w.sfx...,
-		),
-	); err != nil {
+	buf := make([]byte, len(w.pfx)+len(p)+len(w.sfx))
+	copy(buf, w.pfx)
+	copy(buf[len(w.pfx):], p)
+	copy(buf[len(w.pfx)+len(p):], w.sfx)
+	if _, err = w.w.Write(buf); err != nil {
 		return
 	}
 
@@ -62,14 +61,19 @@ func (w *writerOutput) ReadFrom(r io.Reader) (n int64, err error) {
 	for {
 		var line []byte
 		if line, err = br.ReadBytes('\n'); err == nil {
-			_, _ = w.Write(line)
+			if _, werr := w.Write(line); werr != nil {
+				err = werr
+				return
+			}
 			n += int64(len(line))
 		} else {
 			if err == io.EOF {
 				err = nil
 			}
 			if len(line) != 0 {
-				_, _ = w.Write(append(line, '\n'))
+				if _, werr := w.Write(append(line, '\n')); werr != nil && err == nil {
+					err = werr
+				}
 				n += int64(len(line))
 			}
 			break
@@ -121,24 +125,23 @@ func (pc *multiOutput) ReadFrom(r io.Reader) (n int64, err error) {
 		ws []io.Writer
 	)
 
-	for _, _out := range pc.outputs {
-		out := _out
-
+	for _, out := range pc.outputs {
 		childR, childW := io.Pipe()
 		cs, ws = append(cs, childW), append(ws, childW)
 
 		wg.Add(1)
-		go func() {
+		go func(out Output, childR *io.PipeReader) {
 			defer wg.Done()
-			_, err := out.ReadFrom(childR)
-			if err == io.EOF {
-				err = nil
+			defer func() { _ = childR.Close() }()
+			_, rerr := out.ReadFrom(childR)
+			if rerr == io.EOF {
+				rerr = nil
 			}
-			eg.Add(err)
-		}()
+			eg.Add(rerr)
+		}(out, childR)
 	}
 
-	_, err = io.Copy(io.MultiWriter(ws...), r)
+	n, err = io.Copy(io.MultiWriter(ws...), r)
 	if err == io.EOF {
 		err = nil
 	}

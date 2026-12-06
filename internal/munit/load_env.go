@@ -2,6 +2,7 @@ package munit
 
 import (
 	"errors"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -43,15 +44,24 @@ func DetectEnvInfixes(env map[string]string) (infixes []string) {
 	for infix := range _infixes {
 		infixes = append(infixes, infix)
 	}
+	sort.Strings(infixes)
 
 	return
+}
+
+func parseNonBlockingBool(val string) *bool {
+	if nb, err := strconv.ParseBool(strings.TrimSpace(val)); err == nil && !nb {
+		b := false
+		return &b
+	}
+	return nil
 }
 
 // LoadEnvWithInfix loads unit from environment variables with infix
 // e.g. MINIT_UNIT_HELLO_KIND, MINIT_UNIT_HELLO_NAME, MINIT_UNIT_HELLO_COMMAND
 func LoadEnvWithInfix(env map[string]string, infix string) (unit Unit, ok bool, err error) {
 	// kind
-	unit.Kind = env[EnvPrefixUnit+infix+"_KIND"]
+	unit.Kind = strings.TrimSpace(env[EnvPrefixUnit+infix+"_KIND"])
 
 	if unit.Kind == "" {
 		unit.Kind = KindDaemon
@@ -65,12 +75,12 @@ func LoadEnvWithInfix(env map[string]string, infix string) (unit Unit, ok bool, 
 	}
 
 	// name, group, count
-	unit.Name = env[EnvPrefixUnit+infix+"_NAME"]
+	unit.Name = strings.TrimSpace(env[EnvPrefixUnit+infix+"_NAME"])
 	if unit.Name == "" {
 		unit.Name = "env-" + strings.ToLower(infix)
 	}
-	unit.Group = env[EnvPrefixUnit+infix+"_GROUP"]
-	unit.Count, _ = strconv.Atoi(env[EnvPrefixUnit+infix+"_COUNT"])
+	unit.Group = strings.TrimSpace(env[EnvPrefixUnit+infix+"_GROUP"])
+	unit.Count, _ = strconv.Atoi(strings.TrimSpace(env[EnvPrefixUnit+infix+"_COUNT"]))
 
 	// command, dir, shell, charset
 	switch unit.Kind {
@@ -82,41 +92,45 @@ func LoadEnvWithInfix(env map[string]string, infix string) (unit Unit, ok bool, 
 		}
 
 		if len(unit.Command) == 0 {
-			err = errors.New("missing environment variable $MINIT_" + infix + "_COMMAND")
+			err = errors.New("missing environment variable $" + EnvPrefixUnit + infix + "_COMMAND")
 			return
 		}
 
-		unit.Dir = env[EnvPrefixUnit+infix+"_DIR"]
-		unit.Shell = env[EnvPrefixUnit+infix+"_SHELL"]
-		unit.Charset = env[EnvPrefixUnit+infix+"_CHARSET"]
+		unit.Dir = strings.TrimSpace(env[EnvPrefixUnit+infix+"_DIR"])
+		unit.Shell = strings.TrimSpace(env[EnvPrefixUnit+infix+"_SHELL"])
+		unit.Charset = strings.TrimSpace(env[EnvPrefixUnit+infix+"_CHARSET"])
 
 		for _, item := range strings.Split(env[EnvPrefixUnit+infix+"_ENV"], ";") {
 			item = strings.TrimSpace(item)
 			splits := strings.SplitN(item, "=", 2)
 			if len(splits) == 2 {
+				key := strings.TrimSpace(splits[0])
+				if key == "" {
+					continue
+				}
 				if unit.Env == nil {
 					unit.Env = make(map[string]string)
 				}
-				unit.Env[splits[0]] = splits[1]
+				unit.Env[key] = splits[1]
 			}
 		}
 	}
 
 	// cron, immediate
 	if unit.Kind == KindCron {
-		unit.Cron = env[EnvPrefixUnit+infix+"_CRON"]
+		unit.Cron = strings.TrimSpace(env[EnvPrefixUnit+infix+"_CRON"])
 
 		if unit.Cron == "" {
 			err = errors.New("missing environment variable $" + EnvPrefixUnit + infix + "_CRON while $" + EnvPrefixUnit + infix + "_KIND is 'cron'")
 			return
 		}
 
-		unit.Immediate, _ = strconv.ParseBool(env[EnvPrefixUnit+infix+"_IMMEDIATE"])
+		unit.Immediate, _ = strconv.ParseBool(strings.TrimSpace(env[EnvPrefixUnit+infix+"_IMMEDIATE"]))
 	}
 
 	// raw, files
 	if unit.Kind == KindRender {
-		unit.Raw, _ = strconv.ParseBool(env[EnvPrefixUnit+infix+"_RAW"])
+		unit.Raw, _ = strconv.ParseBool(strings.TrimSpace(env[EnvPrefixUnit+infix+"_RAW"]))
 
 		for _, item := range strings.Split(env[EnvPrefixUnit+infix+"_FILES"], ";") {
 			item = strings.TrimSpace(item)
@@ -133,14 +147,11 @@ func LoadEnvWithInfix(env map[string]string, infix string) (unit Unit, ok bool, 
 
 	// blocking
 	if unit.Kind == KindOnce {
-		if nb, err := strconv.ParseBool(strings.TrimSpace(env[EnvPrefixUnit+infix+"_BLOCKING"])); err == nil && !nb {
-			unit.Blocking = new(bool)
-			*unit.Blocking = false
-		}
+		unit.Blocking = parseNonBlockingBool(env[EnvPrefixUnit+infix+"_BLOCKING"])
 	}
 
 	// critical
-	unit.Critical, _ = strconv.ParseBool(env[EnvPrefixUnit+infix+"_CRITICAL"])
+	unit.Critical, _ = strconv.ParseBool(strings.TrimSpace(env[EnvPrefixUnit+infix+"_CRITICAL"]))
 
 	// success codes
 	for _, item := range strings.Split(env[EnvPrefixUnit+infix+"_SUCCESS_CODES"], ",") {
@@ -154,7 +165,7 @@ func LoadEnvWithInfix(env map[string]string, infix string) (unit Unit, ok bool, 
 	}
 
 	// order
-	unit.Order, _ = strconv.Atoi(env[EnvPrefixUnit+infix+"_ORDER"])
+	unit.Order, _ = strconv.Atoi(strings.TrimSpace(env[EnvPrefixUnit+infix+"_ORDER"]))
 
 	ok = true
 
@@ -221,10 +232,7 @@ func LoadEnv(env map[string]string) (unit Unit, ok bool, err error) {
 	unit.Order, _ = strconv.Atoi(env["MINIT_MAIN_ORDER"])
 
 	if unit.Kind == KindOnce {
-		if nb, err := strconv.ParseBool(strings.TrimSpace(env["MINIT_MAIN_BLOCKING"])); err == nil && !nb {
-			unit.Blocking = new(bool)
-			*unit.Blocking = false
-		}
+		unit.Blocking = parseNonBlockingBool(env["MINIT_MAIN_BLOCKING"])
 	}
 
 	ok = true

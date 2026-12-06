@@ -85,7 +85,8 @@ func findZombieProcesses() (pIDs []int, err error) {
 		}
 		var pID int
 		if pID, err = strconv.Atoi(dirname); err != nil {
-			return
+			err = nil
+			continue
 		}
 		var zombie bool
 		if zombie, err = checkProcessIsZombie(pID); err != nil {
@@ -125,16 +126,15 @@ func checkProcStatIsZombie(buf []byte) bool {
 }
 
 func waitZombieProcess(log mlog.ProcLogger, pID int) {
-	var err error
 	var ws syscall.WaitStatus
 	for {
-		_, err = syscall.Wait4(pID, &ws, 0, nil)
-		for syscall.EINTR == err {
-			_, err = syscall.Wait4(pID, &ws, 0, nil)
+		wpid, err := syscall.Wait4(pID, &ws, syscall.WNOHANG, nil)
+		if err == syscall.EINTR {
+			continue
 		}
-		if syscall.ECHILD == err {
-			break
+		if err == nil && wpid > 0 {
+			log.Printf("zombie cleaned %d", pID)
 		}
+		return
 	}
-	log.Printf("zombie cleaned %d", pID)
 }

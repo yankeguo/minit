@@ -59,4 +59,24 @@ func TestRunnerRender(t *testing.T) {
 	buf3, err := os.ReadFile(filepath.Join(dirDst, "file32.txt"))
 	require.NoError(t, err)
 	require.Equal(t, "FOO\n          BAR\nFOO", string(buf3))
+
+	// Dir-to-dir when src dir contains subdirectories should skip subdirectories cleanly
+	dirDst2 := t.TempDir()
+	r2 := &actionRender{
+		RunnerOptions: RunnerOptions{
+			Unit: munit.Unit{
+				Kind:     munit.KindRender,
+				Name:     "test-dir-skip",
+				Files:    []string{dirSrc + ":" + dirDst2},
+				Critical: true,
+				Env:      map[string]string{"Foo": "foo", "Bar": "bar"},
+			},
+			Exec:   exem,
+			Logger: rg.Must(mlog.NewProcLogger(mlog.ProcLoggerOptions{})),
+		},
+	}
+	require.NoError(t, r2.Do(context.Background()))
+	buf4, err := os.ReadFile(filepath.Join(dirDst2, "file11.txt"))
+	require.NoError(t, err)
+	require.Equal(t, "FOO", string(buf4))
 }

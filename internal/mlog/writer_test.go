@@ -16,4 +16,11 @@ func TestLoggerWriter(t *testing.T) {
 	err = w.Close()
 	require.NoError(t, err)
 	require.Equal(t, "aaawriter_test.go:14: bbb hello,world\naaawriter_test.go:16: bbb bbb\n", out.String())
+
+	out.Reset()
+	w2 := NewLoggerWriter(l, "bbb ")
+	_, err = w2.Write([]byte("line1\n"))
+	require.NoError(t, err)
+	require.NoError(t, w2.Close())
+	require.Equal(t, "aaawriter_test.go:22: bbb line1\n", out.String())
 }

@@ -60,3 +60,23 @@ func TestFuncReadFile(t *testing.T) {
 		nil,
 	)
 }
+
+func TestFuncErrorsNoPanic(t *testing.T) {
+	_, err := Execute(`{{add 1 "two"}}`, nil)
+	require.ErrorContains(t, err, "mismatched types")
+
+	_, err = Execute(`{{add nil 1}}`, nil)
+	require.ErrorContains(t, err, "type not supported: nil")
+
+	_, err = Execute(`{{neg nil}}`, nil)
+	require.ErrorContains(t, err, "type not supported: nil")
+
+	_, err = Execute(`{{int64 nil}}`, nil)
+	require.ErrorContains(t, err, "type not supported: nil")
+
+	_, err = Execute(`{{uint64 nil}}`, nil)
+	require.ErrorContains(t, err, "type not supported: nil")
+
+	_, err = Execute(`{{float64 nil}}`, nil)
+	require.ErrorContains(t, err, "type not supported: nil")
+}

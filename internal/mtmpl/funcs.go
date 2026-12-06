@@ -100,46 +100,121 @@ func funcNetResolveIP(s string) (ip string, err error) {
 	return
 }
 
+func typeName(v any) string {
+	if v == nil {
+		return "nil"
+	}
+	return reflect.TypeOf(v).String()
+}
+
 func funcAdd(a, b any) (any, error) {
 	switch a := a.(type) {
 	case bool:
-		return a || b.(bool), nil
+		b2, ok := b.(bool)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a || b2, nil
 		// ___BEG_GEN:ADD___
 	case uint8:
-		return a + b.(uint8), nil
+		b2, ok := b.(uint8)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case uint16:
-		return a + b.(uint16), nil
+		b2, ok := b.(uint16)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case uint32:
-		return a + b.(uint32), nil
+		b2, ok := b.(uint32)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case uint64:
-		return a + b.(uint64), nil
+		b2, ok := b.(uint64)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case int8:
-		return a + b.(int8), nil
+		b2, ok := b.(int8)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case int16:
-		return a + b.(int16), nil
+		b2, ok := b.(int16)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case int32:
-		return a + b.(int32), nil
+		b2, ok := b.(int32)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case int64:
-		return a + b.(int64), nil
+		b2, ok := b.(int64)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case float32:
-		return a + b.(float32), nil
+		b2, ok := b.(float32)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case float64:
-		return a + b.(float64), nil
+		b2, ok := b.(float64)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case int:
-		return a + b.(int), nil
+		b2, ok := b.(int)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case uint:
-		return a + b.(uint), nil
+		b2, ok := b.(uint)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case complex64:
-		return a + b.(complex64), nil
+		b2, ok := b.(complex64)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case complex128:
-		return a + b.(complex128), nil
+		b2, ok := b.(complex128)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case string:
-		return a + b.(string), nil
+		b2, ok := b.(string)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 	case uintptr:
-		return a + b.(uintptr), nil
+		b2, ok := b.(uintptr)
+		if !ok {
+			return nil, errors.New("add: mismatched types " + typeName(a) + " and " + typeName(b))
+		}
+		return a + b2, nil
 		// ___END_GEN:ADD___
 	}
-	return nil, errors.New("add: type not supported: " + reflect.TypeOf(a).String())
+	return nil, errors.New("add: type not supported: " + typeName(a))
 }
 
 func funcNeg(a any) (any, error) {
@@ -177,7 +252,7 @@ func funcNeg(a any) (any, error) {
 		return -a, nil
 		// ___END_GEN:NEG___
 	}
-	return nil, errors.New("neg: type not supported: " + reflect.TypeOf(a).String())
+	return nil, errors.New("neg: type not supported: " + typeName(a))
 }
 
 func funcDict(items ...any) (map[string]any, error) {
@@ -261,7 +336,7 @@ func funcInt64(v any) (int64, error) {
 		return int64(v), nil
 		// __END_GEN:INT64__
 	}
-	return 0, errors.New("int64: type not supported: " + reflect.TypeOf(v).String())
+	return 0, errors.New("int64: type not supported: " + typeName(v))
 }
 
 func funcUint64(v any) (uint64, error) {
@@ -305,7 +380,7 @@ func funcUint64(v any) (uint64, error) {
 		return uint64(v), nil
 		// __END_GEN:UINT64__
 	}
-	return 0, errors.New("uint64: type not supported: " + reflect.TypeOf(v).String())
+	return 0, errors.New("uint64: type not supported: " + typeName(v))
 }
 
 func funcFloat64(v any) (float64, error) {
@@ -349,5 +424,5 @@ func funcFloat64(v any) (float64, error) {
 		return float64(v), nil
 		// __END_GEN:FLOAT64__
 	}
-	return 0, errors.New("float64: type not supported: " + reflect.TypeOf(v).String())
+	return 0, errors.New("float64: type not supported: " + typeName(v))
 }

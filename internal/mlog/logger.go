@@ -22,6 +22,7 @@ type ProcLogger interface {
 	Printf(layout string, items ...interface{})
 	Error(items ...interface{})
 	Errorf(layout string, items ...interface{})
+	Close() error
 
 	ProcOutput
 }
@@ -47,19 +48,21 @@ func NewProcLogger(opts ProcLoggerOptions) (pl ProcLogger, err error) {
 		return
 	}
 
-	if opts.FileOptions.MaxFileSize == 0 {
-		opts.FileOptions.MaxFileSize = 128 * 1024 * 1024
+	maxFileSize := opts.FileOptions.MaxFileSize
+	if maxFileSize == 0 {
+		maxFileSize = 128 * 1024 * 1024
 	}
-	if opts.FileOptions.MaxFileCount == 0 {
-		opts.FileOptions.MaxFileCount = 5
+	maxFileCount := opts.FileOptions.MaxFileCount
+	if maxFileCount == 0 {
+		maxFileCount = 5
 	}
 
 	var fileOut io.WriteCloser
 	if fileOut, err = NewRotatingFile(RotatingFileOptions{
 		Dir:          opts.FileOptions.Dir,
 		Filename:     opts.FileOptions.Filename + ".out",
-		MaxFileSize:  opts.FileOptions.MaxFileSize,
-		MaxFileCount: opts.FileOptions.MaxFileCount,
+		MaxFileSize:  maxFileSize,
+		MaxFileCount: maxFileCount,
 	}); err != nil {
 		return
 	}
@@ -68,9 +71,10 @@ func NewProcLogger(opts ProcLoggerOptions) (pl ProcLogger, err error) {
 	if fileErr, err = NewRotatingFile(RotatingFileOptions{
 		Dir:          opts.FileOptions.Dir,
 		Filename:     opts.FileOptions.Filename + ".err",
-		MaxFileSize:  opts.FileOptions.MaxFileSize,
-		MaxFileCount: opts.FileOptions.MaxFileCount,
+		MaxFileSize:  maxFileSize,
+		MaxFileCount: maxFileCount,
 	}); err != nil {
+		_ = fileOut.Close()
 		return
 	}
 
