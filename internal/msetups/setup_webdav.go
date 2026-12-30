@@ -26,11 +26,12 @@ func setupWebDAV(logger mlog.ProcLogger) (err error) {
 		err = fmt.Errorf("failed initializing WebDAV root %s: %s", envRoot, err.Error())
 		return
 	}
+	envIp := strings.TrimSpace(os.Getenv("MINIT_WEBDAV_IP"))
 	envPort := strings.TrimSpace(os.Getenv("MINIT_WEBDAV_PORT"))
 	if envPort == "" {
 		envPort = "7486"
 	}
-	logger.Printf("WebDAV started: root=%s, port=%s", envRoot, envPort)
+	logger.Printf("WebDAV started: root=%s, ip=%s, port=%s", envRoot, envIp, envPort)
 	h := &webdav.Handler{
 		FileSystem: webdav.Dir(envRoot),
 		LockSystem: webdav.NewMemLS(),
@@ -48,7 +49,7 @@ func setupWebDAV(logger mlog.ProcLogger) (err error) {
 		return errors.New("both MINIT_WEBDAV_USERNAME and MINIT_WEBDAV_PASSWORD must be set together")
 	}
 	s := &http.Server{
-		Addr: ":" + envPort,
+		Addr: envIp + ":" + envPort,
 		Handler: http.HandlerFunc(func(rw http.ResponseWriter, req *http.Request) {
 			if envUsername != "" {
 				username, password, ok := req.BasicAuth()

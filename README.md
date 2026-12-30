@@ -458,6 +458,7 @@ By setting environment variable `MINIT_WEBDAV_ROOT`, `minit` will start a built-
 Environment Variables:
 
 - `MINIT_WEBDAV_ROOT`, path to serve, `/srv` for example
+- `MINIT_WEBDAV_IP`, ip where WebDAV server listens, default to an empty string meaning all available ip
 - `MINIT_WEBDAV_PORT`, port of WebDAV server, default to `7486`
 - `MINIT_WEBDAV_USERNAME` and `MINIT_WEBDAV_PASSWORD`, optional basic auth for WebDAV server
 
